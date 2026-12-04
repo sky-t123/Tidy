@@ -53,7 +53,9 @@ You can drag the UFO around with the mouse. While a chat is open, dragging eithe
 
 ### What Tidy can and can't do
 
-It can create folders, move files (including flattening subfolders), remove files to quarantine, remove duplicate copies (keeping the oldest or newest), and delete empty folders. It won't rename files, unzip archives, sort by date into per-year folders, or delete anything permanently. When you ask for one of those, it says so instead of guessing.
+It can create folders, move files (including flattening subfolders), remove files to quarantine, remove duplicate copies (keeping the oldest or newest), and delete empty folders. It won't rename files, unzip archives, sort by date into per-year folders, pick files by being newer or smaller (only older or bigger), or delete anything permanently. When you ask for one of those, it says so instead of guessing.
+
+When sorting, Tidy only moves the loose files at the top of the folder and leaves your existing subfolders alone (so a project folder inside it stays in one piece). Say *"including subfolders"* or *"flatten"* if you want files inside them moved too.
 
 ### Folders Tidy refuses
 
@@ -157,6 +159,10 @@ Small local models misuse the rule vocabulary in predictable ways; Tidy defends 
 - A destination that repeats a folder name inside itself (`Source Code Files/Source Code Files (C Files)/…`) is rejected; a new folder-inside-a-folder nobody asked for (`Source Code/Code Files`) is a soft issue that earns the retry and a note if it stays.
 - A destination that looks like a file name (`vacation1.jpg`) is rejected: it's a rename attempt.
 - An organize-by-type (or by-extension) request whose plan puts every file into one folder is rejected: that only moves the clutter one level down.
+- Sorting leaves files inside existing subfolders alone unless the request mentions subfolders (a project folder once lost 5 of its 6 files to an organize-by-type plan).
+- A request for recent or small files is refused if the plan picks files by age or size: the rule fields can only mean older or bigger, and the model used them backwards.
+- A new folder inside an existing one (`Pictures/Documents`) is a soft issue, like other unasked nesting.
+- A new folder that means the same as one you already have (`Photos` next to `Pictures`) is a soft issue: the model is asked to reuse the existing folder, and if it doesn't, Tidy points the plan at the existing folder itself and says so.
 - A new folder with the same name as the folder being tidied (`Source Code\Source Code`) is a soft issue: retried, then noted if it stays.
 - **Soft issues** (safe but not what was asked) also earn the retry, but never cause a refusal: an unasked `remove_empty_folders` is stripped, loose file types an organize-by-type plan skips are named in a note, and a plan that removes files while its message says "permanent" gets a fixed quarantine caveat. If the retry breaks something the first plan got right, the first plan is offered.
 - Known impossible requests (per-year folders, unzip, rename) get a specific refusal instead of a generic one.

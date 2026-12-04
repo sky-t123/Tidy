@@ -22,6 +22,7 @@ public partial class App : Application
     private ChatWindow? _chat;
     private OllamaOptions _ollamaOptions = new();
     private DispatcherTimer? _moodResetTimer;
+    private Mutex? _singleInstance; // held for the app's lifetime
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -30,6 +31,17 @@ public partial class App : Application
         // Started from inside another app's package? Our files would be hidden in its storage: restart as a normal app.
         if (PackageContext.IsPackaged() && PackageContext.TryRelaunchUnpackaged())
         {
+            Shutdown();
+            return;
+        }
+
+        // One Tidy at a time: two would mean two UFOs, and two processes writing cleanup logs.
+        // (Taken after the relaunch check, so a packaged copy never holds it while handing over.)
+        _singleInstance = new Mutex(initiallyOwned: true, @"Local\Tidy.SingleInstance", out bool first);
+        if (!first)
+        {
+            _singleInstance.Dispose();
+            _singleInstance = null;
             Shutdown();
             return;
         }

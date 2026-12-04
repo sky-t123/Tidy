@@ -60,8 +60,10 @@ public static class RuleExpander
                 case RuleAction.Move:
                 {
                     var dest = Normalize(rule.Destination!);
+                    bool looseOnly = plan.LooseFilesOnly && RuleMatch.NormalizePathPrefix(rule.Match?.PathPrefix).Length == 0;
                     var matched = Filter(scan.Files, rule.Match)
                         .Where(f => !consumed.Contains(f.Id))
+                        .Where(f => !looseOnly || GetDirectory(f.RelativePath).Length == 0)
                         .Where(f => !string.Equals(GetDirectory(f.RelativePath), dest, StringComparison.OrdinalIgnoreCase))
                         .ToList();
                     if (matched.Count == 0) break;

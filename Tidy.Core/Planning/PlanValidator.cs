@@ -109,6 +109,30 @@ public static class PlanValidator
             errors.Add("The user asked to group files by year or month. You cannot do that: match fields cannot see each file's date. " +
                 "Do not move files into a date-named or combined folder. Return \"rules\": [] and explain in 'message'.");
 
+        // Recent / small files can't be picked: the only age and size fields mean OLDER and BIGGER.
+        // Seen live: "files from this week" → olderThanDays 0 (every file); "the small files" → move all.
+        foreach (var (words, butAlso, field, meaning) in new[]
+        {
+            (RecentWords, OldWords, "olderThanDays", "recent or new"),
+            (SmallWords, BigWords, "largerThanMB", "small"),
+        })
+        {
+            // "Move files older than a year into Old, keep the recent ones" is fine: they asked for old files.
+            if (!words.IsMatch(userRequest) || butAlso.IsMatch(userRequest)) continue;
+            // A rule that uses the opposite field, or picks files by nothing but age/size, is a guess.
+            bool guesses = (plan.Rules ?? []).Any(r =>
+            {
+                if (r?.ParsedAction is not (RuleAction.Move or RuleAction.Remove)) return false;
+                bool usesOpposite = field == "olderThanDays" ? r.Match?.OlderThanDays is not null : r.Match?.LargerThanMB is not null;
+                return usesOpposite || !NarrowsByWhatFilesAre(r.Match);
+            });
+            if (guesses)
+                errors.Add($"The user asked for {meaning} files. You cannot pick those: '{field}' selects the OPPOSITE " +
+                    "(older / bigger files), and there is no field for newer or smaller. Return \"rules\": [] and, in 'message', " +
+                    "tell the user in plain everyday words (no field names) that you can only pick files older than an age or " +
+                    "bigger than a size, and suggest asking the other way round.");
+        }
+
         // "Organize by type/extension" that just moves everything into one folder. Seen live:
         // "organize by file extension" → all 8 files (8 different extensions) into one new 'Extensions'.
         var single = SingleFolderForEveryType(userRequest, plan);
@@ -144,6 +168,43 @@ public static class PlanValidator
 
         return errors;
     }
+
+    private static readonly System.Text.RegularExpressions.Regex RecentWords = new(
+        @"\b(this|last|past)\s+(week|month|few\s+days)\b|\btoday\b|\byesterday\b|\brecent(ly)?\b|\bnew(er|est)\b|\blatest\b|\bnew\s+files\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex SmallWords = new(
+        @"\b(small(er|est)?|tiny|little)\b|\b(under|less\s+than|below|smaller\s+than)\s+\d",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex OldWords = new(
+        @"\b(old|older|oldest)\b|\b(over|more\s+than)\s+(a|an|\d+)\s+(day|week|month|year)",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex BigWords = new(
+        @"\b(big|bigger|biggest|large|larger|largest|huge)\b|\b(over|more\s+than|above)\s+\d",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>Tidy's own answer for recent/small requests: the model's wording suggested things it can't do either.</summary>
+    public const string RecentOrSmallAnswer =
+        "I can only pick files that are OLDER than an age or BIGGER than a size, not newer or smaller ones, sorry! " +
+        "Try it the other way round, e.g. \"move files older than a week into Old\" leaves just this week's files behind.";
+
+    /// <summary>True for a request about recent or small files that doesn't also ask for old or big ones.</summary>
+    public static bool AsksForRecentOrSmall(string userRequest) =>
+        ActionVerbs.IsMatch(userRequest) &&
+        ((RecentWords.IsMatch(userRequest) && !OldWords.IsMatch(userRequest)) ||
+         (SmallWords.IsMatch(userRequest) && !BigWords.IsMatch(userRequest)));
+
+    // Asking to change something (not "how many small files are there?").
+    private static readonly System.Text.RegularExpressions.Regex ActionVerbs = new(
+        @"\b(move|put|place|remove|delete|get\s+rid|send|sort|organi[sz]e|group|tidy|clean|archive|stash|quarantine)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>True when the match narrows by what the files are (type, name or folder), not just by age or size.</summary>
+    private static bool NarrowsByWhatFilesAre(RuleMatch? m) =>
+        m is not null && ((m.Extensions?.Count ?? 0) > 0 || !string.IsNullOrWhiteSpace(m.NameContains?.Replace("*", "").Replace("?", ""))
+            || RuleMatch.NormalizePathPrefix(m.PathPrefix).Length > 0);
 
     private static readonly System.Text.RegularExpressions.Regex ByTypeRequest = new(
         @"\b(by|each|per|every)\s+(file[\s-]?)?(type|extension|ext|format|kind)s?\b",
@@ -191,6 +252,8 @@ public static class PlanValidator
                 "I could put them in a folder in here instead (e.g. \"move my documents into a Backup folder\").";
         if (all.Contains("looks like a file name") && (userRequest is null || request.Contains("name", StringComparison.OrdinalIgnoreCase)))
             return "I can't rename files, sorry — I can only move them into folders or tuck them away in quarantine.";
+        if (all.Contains("there is no field for newer or smaller"))
+            return RecentOrSmallAnswer;
         if (all.Contains("so nothing is organized"))
             return "I kept trying to put everything into one folder, which wouldn't organize anything, so I stopped. " +
                 "Try naming the groups you want, e.g. \"put the .hex and .map files in Build Output and the .o files in Objects\".";

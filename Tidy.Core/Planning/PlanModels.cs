@@ -92,6 +92,14 @@ public sealed class CleanupPlan
     [JsonIgnore]
     public List<string> Notes { get; set; } = [];
 
+    /// <summary>
+    /// Tidy's own setting (never from the model): 'move' rules without a pathPrefix take only loose
+    /// top-level files, so sorting doesn't pull apart folders that already exist (seen live:
+    /// "organize by file type" took 5 of 6 files out of a "Lab5 Project" subfolder).
+    /// </summary>
+    [JsonIgnore]
+    public bool LooseFilesOnly { get; set; }
+
     /// <summary>Repairs nulls a model can emit ("rules": null, [null], "extensions": [null]).</summary>
     public CleanupPlan Normalized()
     {
