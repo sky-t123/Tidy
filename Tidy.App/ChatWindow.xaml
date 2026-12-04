@@ -1,0 +1,361 @@
+<Window x:Class="Tidy.App.ChatWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:Tidy.App.ViewModels"
+        xmlns:views="clr-namespace:Tidy.App.Views"
+        Title="Tidy" Width="440" Height="620" MinWidth="360" MinHeight="420"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="CanResize"
+        Topmost="True" ShowInTaskbar="False"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13"
+        TextOptions.TextFormattingMode="Ideal">
+    <WindowChrome.WindowChrome>
+        <!-- Our own title bar: the top 56px drag the window; edges still resize. -->
+        <WindowChrome CaptionHeight="56" ResizeBorderThickness="8" GlassFrameThickness="0" CornerRadius="0"
+                      UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Themes/DarkChat.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVis" />
+
+            <!-- Messages. Tidy writes notes with a thin rule beside them; what you typed sits on the right in an outlined box. -->
+            <DataTemplate DataType="{x:Type vm:ChatMessage}">
+                <Grid x:Name="Root" Margin="0,5" Opacity="0">
+                    <Grid.RenderTransform>
+                        <TranslateTransform x:Name="Slide" Y="6" />
+                    </Grid.RenderTransform>
+                    <Grid x:Name="Note" HorizontalAlignment="Left" MaxWidth="330">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Rectangle Fill="{StaticResource Leaf}" Opacity="0.55" RadiusX="1" RadiusY="1" />
+                        <TextBlock Grid.Column="1" Margin="12,1,0,1" Text="{Binding Text}" TextWrapping="Wrap" LineHeight="20"
+                                   Foreground="{StaticResource Text}" />
+                    </Grid>
+                    <Border x:Name="Mine" HorizontalAlignment="Right" MaxWidth="300" Padding="12,7" CornerRadius="8"
+                            Background="{StaticResource Surface2}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                            Visibility="Collapsed">
+                        <TextBlock Text="{Binding Text}" TextWrapping="Wrap" LineHeight="19" Foreground="{StaticResource Text}" />
+                    </Border>
+                </Grid>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding IsUser}" Value="True">
+                        <Setter TargetName="Note" Property="Visibility" Value="Collapsed" />
+                        <Setter TargetName="Mine" Property="Visibility" Value="Visible" />
+                    </DataTrigger>
+                    <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                        <BeginStoryboard>
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="Root" Storyboard.TargetProperty="Opacity"
+                                                 To="1" Duration="0:0:0.2" />
+                                <DoubleAnimation Storyboard.TargetName="Slide" Storyboard.TargetProperty="Y"
+                                                 To="0" Duration="0:0:0.24">
+                                    <DoubleAnimation.EasingFunction>
+                                        <CubicEase EasingMode="EaseOut" />
+                                    </DoubleAnimation.EasingFunction>
+                                </DoubleAnimation>
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </EventTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+
+            <!-- One of the three "working" dots; each starts a little later than the last. -->
+            <Style x:Key="BusyDot" TargetType="Ellipse">
+                <Setter Property="Width" Value="5" />
+                <Setter Property="Height" Value="5" />
+                <Setter Property="Margin" Value="0,0,4,0" />
+                <Setter Property="Fill" Value="{StaticResource Leaf}" />
+                <Setter Property="Opacity" Value="0.25" />
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <!-- The 10px margin holds the drop shadow; it's almost (not fully) transparent so edge-resizing still works. -->
+    <Grid x:Name="Frame" Background="#01000000" RenderTransformOrigin="0.5,0">
+        <Border x:Name="CardShadow" Margin="10" CornerRadius="10" Background="{StaticResource Bg}">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.55" Color="Black" />
+            </Border.Effect>
+        </Border>
+
+        <Border x:Name="Card" Margin="10" CornerRadius="10" Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}"
+                BorderThickness="1" ClipToBounds="True">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="56" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Title bar: the pet itself, reacting to what's happening -->
+                <Grid Grid.Row="0" Margin="12,0,10,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Viewbox Width="38" Height="45" VerticalAlignment="Bottom" Margin="0,0,0,2">
+                        <views:PetCanvas x:Name="HeaderPet" />
+                    </Viewbox>
+                    <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center">
+                        <TextBlock Text="Tidy" FontFamily="{StaticResource Label}" FontWeight="SemiBold" FontSize="16"
+                                   Foreground="{StaticResource Text}" />
+                        <TextBlock Text="{Binding FolderPath}" FontFamily="{StaticResource Mono}" FontSize="10.5"
+                                   Foreground="{StaticResource TextFaint}" Margin="0,1,0,0"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding FolderPath}" />
+                    </StackPanel>
+                    <Button Grid.Column="2" Content="&#xE81C;" Style="{StaticResource TitleButton}" Click="OnHistoryClick"
+                            IsEnabled="{Binding CanSend}" VerticalAlignment="Center" Margin="0,0,2,0"
+                            ToolTip="Earlier cleanups of this folder (undo one)" WindowChrome.IsHitTestVisibleInChrome="True" />
+                    <Button Grid.Column="3" Content="&#xE8BB;" Style="{StaticResource CloseButton}" Click="OnCloseClick"
+                            VerticalAlignment="Center" ToolTip="Close" WindowChrome.IsHitTestVisibleInChrome="True" />
+                </Grid>
+                <Border Grid.Row="0" Height="1" VerticalAlignment="Bottom" Background="{StaticResource LineSoft}" />
+
+                <!-- Messages -->
+                <ScrollViewer Grid.Row="1" x:Name="MessageScroll" VerticalScrollBarVisibility="Auto" Padding="18,12,12,8">
+                    <ItemsControl ItemsSource="{Binding Messages}" />
+                </ScrollViewer>
+
+                <!-- Plan review: a numbered checklist docked above the composer -->
+                <Border Grid.Row="2" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="0,1"
+                        Padding="18,12,14,12" MaxHeight="350"
+                        Visibility="{Binding PlanReview, Converter={x:Static vm:Converters.NullToCollapsed}}">
+                    <Grid DataContext="{Binding PlanReview}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid Grid.Row="0" Margin="0,0,0,2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Tag}" Text="THE PLAN" Foreground="{StaticResource Leaf}"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="{Binding StepCountText}" FontFamily="{StaticResource Mono}" FontSize="11"
+                                       Foreground="{StaticResource TextFaint}" Margin="10,0,0,0" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="all" Command="{Binding SelectAllCommand}" Style="{StaticResource LinkButton}" />
+                                <TextBlock Text="/" FontFamily="{StaticResource Mono}" FontSize="11" Foreground="{StaticResource TextFaint}"
+                                           VerticalAlignment="Center" />
+                                <Button Content="none" Command="{Binding SelectNoneCommand}" Style="{StaticResource LinkButton}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding Rules}" AlternationCount="1000" Margin="0,0,6,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="26" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Margin="0,10,0,0" FontFamily="{StaticResource Mono}" FontSize="11"
+                                                       Foreground="{StaticResource TextFaint}"
+                                                       Text="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType=ContentPresenter}, Converter={x:Static vm:Converters.StepNumber}}" />
+                                            <Expander Grid.Column="1" IsExpanded="{Binding IsExpanded}">
+                                                <Expander.Header>
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <CheckBox IsChecked="{Binding IsChecked}" VerticalAlignment="Top" />
+                                                        <StackPanel Grid.Column="1" Margin="10,0,0,0">
+                                                            <TextBlock TextWrapping="Wrap" LineHeight="18">
+                                                                <Run Text="{Binding Kind, Mode=OneWay}" FontFamily="{StaticResource Label}"
+                                                                     FontWeight="SemiBold" FontSize="10.5">
+                                                                    <Run.Style>
+                                                                        <Style TargetType="Run">
+                                                                            <Setter Property="Foreground" Value="{StaticResource Leaf}" />
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding IsRemoval}" Value="True">
+                                                                                    <Setter Property="Foreground" Value="{StaticResource Rust}" />
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </Run.Style>
+                                                                </Run>
+                                                                <Run Text="  " />
+                                                                <Run Text="{Binding Summary, Mode=OneWay}" Foreground="{StaticResource Text}" FontSize="12.5" />
+                                                            </TextBlock>
+                                                            <TextBlock FontFamily="{StaticResource Mono}" FontSize="11.5" Margin="0,2,0,0"
+                                                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Target}">
+                                                                <Run Text="→ " Foreground="{StaticResource TextFaint}" />
+                                                                <Run Text="{Binding Target, Mode=OneWay}" Foreground="{StaticResource Text}" />
+                                                            </TextBlock>
+                                                            <TextBlock Text="{Binding Reason}" Foreground="{StaticResource TextMuted}" FontSize="11.5"
+                                                                       TextWrapping="Wrap" Margin="0,3,0,0" LineHeight="16" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Expander.Header>
+                                                <ItemsControl ItemsSource="{Binding Files}" Margin="25,0,0,0">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <CheckBox IsChecked="{Binding IsChecked}" Margin="0,3">
+                                                                <StackPanel>
+                                                                    <TextBlock Text="{Binding Label}" FontFamily="{StaticResource Mono}" FontSize="11.5"
+                                                                               TextTrimming="CharacterEllipsis" Foreground="{StaticResource Text}" />
+                                                                    <TextBlock Text="{Binding DestinationText}" FontFamily="{StaticResource Mono}"
+                                                                               FontSize="10.5" TextTrimming="CharacterEllipsis">
+                                                                        <TextBlock.Style>
+                                                                            <Style TargetType="TextBlock">
+                                                                                <Setter Property="Foreground" Value="{StaticResource TextFaint}" />
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding WillBeRenamed}" Value="True">
+                                                                                        <Setter Property="Foreground" Value="{StaticResource Amber}" />
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </TextBlock.Style>
+                                                                    </TextBlock>
+                                                                </StackPanel>
+                                                            </CheckBox>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </Expander>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+
+                        <Grid Grid.Row="2" Margin="0,12,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding SummaryLine}" VerticalAlignment="Center" FontSize="11.5"
+                                       Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,0,10,0" />
+                            <Button Grid.Column="1" Content="Cancel" Command="{Binding CancelCommand}" Style="{StaticResource QuietButton}" />
+                            <Button Grid.Column="2" Content="Apply" Command="{Binding ApplyCommand}" Style="{StaticResource ApplyButton}"
+                                    Margin="8,0,0,0" />
+                        </Grid>
+                    </Grid>
+                </Border>
+
+                <!-- Busy / progress row -->
+                <Grid Grid.Row="3" Margin="18,0,12,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,10,0,0">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding BusyText}" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <StackPanel.Triggers>
+                            <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                <BeginStoryboard>
+                                    <Storyboard RepeatBehavior="Forever">
+                                        <DoubleAnimation Storyboard.TargetName="D1" Storyboard.TargetProperty="Opacity"
+                                                         From="1" To="0.25" Duration="0:0:0.6" BeginTime="0:0:0" />
+                                        <DoubleAnimation Storyboard.TargetName="D2" Storyboard.TargetProperty="Opacity"
+                                                         From="1" To="0.25" Duration="0:0:0.6" BeginTime="0:0:0.2" />
+                                        <DoubleAnimation Storyboard.TargetName="D3" Storyboard.TargetProperty="Opacity"
+                                                         From="1" To="0.25" Duration="0:0:0.6" BeginTime="0:0:0.4" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </EventTrigger>
+                        </StackPanel.Triggers>
+                        <Ellipse x:Name="D1" Style="{StaticResource BusyDot}" VerticalAlignment="Center" />
+                        <Ellipse x:Name="D2" Style="{StaticResource BusyDot}" VerticalAlignment="Center" />
+                        <Ellipse x:Name="D3" Style="{StaticResource BusyDot}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding BusyText}" Foreground="{StaticResource TextMuted}" FontFamily="{StaticResource Mono}"
+                                   FontSize="11.5" Margin="6,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="Stop" Command="{Binding CancelScanCommand}" Style="{StaticResource QuietButton}"
+                            Padding="12,4" Margin="0,8,0,0" Visibility="{Binding IsScanning, Converter={StaticResource BoolToVis}}" />
+                    <Button Grid.Column="1" Command="{Binding UndoCommand}" Style="{StaticResource QuietButton}" Padding="12,4" Margin="0,8,0,0"
+                            Visibility="{Binding ShowUndo, Converter={StaticResource BoolToVis}}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE7A7;" FontFamily="{StaticResource IconFont}" FontSize="11" VerticalAlignment="Center" />
+                            <TextBlock Text="Undo" Margin="7,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+
+                <!-- Composer -->
+                <Border Grid.Row="4" Margin="12,10,12,12" Height="46" CornerRadius="8" Padding="12,0,6,0">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Background" Value="{StaticResource Surface}" />
+                            <Setter Property="BorderBrush" Value="{StaticResource Line}" />
+                            <Setter Property="BorderThickness" Value="1" />
+                            <Style.Triggers>
+                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                    <Setter Property="BorderBrush" Value="#FF5E7A3C" />
+                                </Trigger>
+                                <DataTrigger Binding="{Binding CanSend}" Value="False">
+                                    <Setter Property="Opacity" Value="0.55" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="›" FontFamily="{StaticResource Mono}" FontSize="16" Foreground="{StaticResource Leaf}"
+                                   VerticalAlignment="Center" Margin="0,0,0,2" />
+                        <TextBox x:Name="InputBox" Grid.Column="1" Margin="8,0,8,0" Style="{StaticResource ComposerInput}"
+                                 Tag="sort by type, tuck away installers, clear duplicates…"
+                                 Text="{Binding InputText, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanSend}"
+                                 KeyDown="OnInputKeyDown" />
+                        <Button Grid.Column="2" Content="&#xE72A;" Style="{StaticResource SendButton}" Command="{Binding SendCommand}"
+                                IsEnabled="{Binding CanSend}" ToolTip="Send (Enter)" />
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- The beam washing over the chat while it materialises (driven by Beam/ChatBeam via SetWash) -->
+        <Grid x:Name="BeamWash" Margin="10" IsHitTestVisible="False" ClipToBounds="True">
+            <Border x:Name="WashFill" CornerRadius="10" Opacity="0">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#669DCB5E" Offset="0" />
+                        <GradientStop Color="#1A9DCB5E" Offset="1" />
+                    </LinearGradientBrush>
+                </Border.Background>
+            </Border>
+            <Grid x:Name="ScanLine" VerticalAlignment="Top" Height="20" Visibility="Collapsed">
+                <Grid.RenderTransform>
+                    <TranslateTransform x:Name="ScanY" />
+                </Grid.RenderTransform>
+                <Rectangle Fill="#2E9DCB5E" />
+                <Rectangle Height="2" VerticalAlignment="Center">
+                    <Rectangle.Fill>
+                        <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                            <GradientStop Color="#009DCB5E" Offset="0" />
+                            <GradientStop Color="#E6E4F5C8" Offset="0.5" />
+                            <GradientStop Color="#009DCB5E" Offset="1" />
+                        </LinearGradientBrush>
+                    </Rectangle.Fill>
+                </Rectangle>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

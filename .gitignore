@@ -1,0 +1,11 @@
+bin/
+obj/
+*.user
+.vs/
+dist/
+.tmpcheck/
+
+# Kept locally, not published
+Tidy.Tests/
+tools/PlannerProbes/
+HANDOFF.md
