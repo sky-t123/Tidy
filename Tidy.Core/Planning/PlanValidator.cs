@@ -109,6 +109,15 @@ public static class PlanValidator
             errors.Add("The user asked to group files by year or month. You cannot do that: match fields cannot see each file's date. " +
                 "Do not move files into a date-named or combined folder. Return \"rules\": [] and explain in 'message'.");
 
+        // "Organize by type/extension" that just moves everything into one folder. Seen live:
+        // "organize by file extension" → all 8 files (8 different extensions) into one new 'Extensions'.
+        var single = SingleFolderForEveryType(userRequest, plan);
+        if (single is not null)
+            errors.Add($"The user asked to organize by file type/extension, but every moved file goes into the one folder '{single}', " +
+                "so nothing is organized. Give each extension (or each kind of file, e.g. Images for .jpg and .png) its own " +
+                "'move' rule with its own destination: a single folder name named after what goes in it (e.g. 'Hex Files'), " +
+                $"not a folder inside '{single}'.");
+
         var intentText = userRequest + "\n" + (recentContext ?? "");
         bool removalIntended = removalWords.Any(w => intentText.Contains(w, StringComparison.OrdinalIgnoreCase));
         if (!removalIntended && (plan.Rules ?? []).Any(r => r?.ParsedAction is RuleAction.Remove or RuleAction.Dedupe))
@@ -136,6 +145,29 @@ public static class PlanValidator
         return errors;
     }
 
+    private static readonly System.Text.RegularExpressions.Regex ByTypeRequest = new(
+        @"\b(by|each|per|every)\s+(file[\s-]?)?(type|extension|ext|format|kind)s?\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>True when the request asks to sort by file type or extension ("by file type", "each filetype", "per extension").</summary>
+    public static bool AsksByType(string userRequest) => ByTypeRequest.IsMatch(userRequest);
+
+    /// <summary>
+    /// For a by-type request: the one destination folder when every move goes there and it takes more
+    /// than one type (several extensions, or no criteria at all). Null when the plan really sorts.
+    /// </summary>
+    public static string? SingleFolderForEveryType(string userRequest, CleanupPlan plan)
+    {
+        if (!AsksByType(userRequest)) return null;
+        var moves = (plan.Rules ?? []).Where(r => r?.ParsedAction is RuleAction.Move && !string.IsNullOrWhiteSpace(r.Destination)).ToList();
+        var folders = moves.Select(r => r.Destination!.Replace('/', '\\').Trim('\\', ' ')).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (folders.Count != 1 || folders[0] is "" or ".") return null;
+        bool manyTypes = moves.Any(r => r.Match is null || r.Match.IsEmpty) ||
+            moves.SelectMany(r => r.Match?.Extensions ?? []).Select(RuleExpander.NormalizeExtension)
+                 .Distinct(StringComparer.OrdinalIgnoreCase).Count() >= 2;
+        return manyTypes ? folders[0] : null;
+    }
+
     /// <summary>
     /// When the final plan failed for a reason the user can act on, a specific, honest
     /// refusal instead of the generic one. Null when nothing specific applies.
@@ -159,6 +191,9 @@ public static class PlanValidator
                 "I could put them in a folder in here instead (e.g. \"move my documents into a Backup folder\").";
         if (all.Contains("looks like a file name") && (userRequest is null || request.Contains("name", StringComparison.OrdinalIgnoreCase)))
             return "I can't rename files, sorry — I can only move them into folders or tuck them away in quarantine.";
+        if (all.Contains("so nothing is organized"))
+            return "I kept trying to put everything into one folder, which wouldn't organize anything, so I stopped. " +
+                "Try naming the groups you want, e.g. \"put the .hex and .map files in Build Output and the .o files in Objects\".";
         if (all.Contains("did not ask to remove"))
             return "I couldn't find a way to do that without removing files you didn't mention, so I stopped. " +
                 "Could you say exactly which files to move (or remove)?";

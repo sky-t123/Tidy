@@ -156,6 +156,8 @@ Small local models misuse the rule vocabulary in predictable ways; Tidy defends 
 - Several `move` rules where one has no criteria is rejected (it would swallow every file).
 - A destination that repeats a folder name inside itself (`Source Code Files/Source Code Files (C Files)/…`) is rejected; a new folder-inside-a-folder nobody asked for (`Source Code/Code Files`) is a soft issue that earns the retry and a note if it stays.
 - A destination that looks like a file name (`vacation1.jpg`) is rejected: it's a rename attempt.
+- An organize-by-type (or by-extension) request whose plan puts every file into one folder is rejected: that only moves the clutter one level down.
+- A new folder with the same name as the folder being tidied (`Source Code\Source Code`) is a soft issue: retried, then noted if it stays.
 - **Soft issues** (safe but not what was asked) also earn the retry, but never cause a refusal: an unasked `remove_empty_folders` is stripped, loose file types an organize-by-type plan skips are named in a note, and a plan that removes files while its message says "permanent" gets a fixed quarantine caveat. If the retry breaks something the first plan got right, the first plan is offered.
 - Known impossible requests (per-year folders, unzip, rename) get a specific refusal instead of a generic one.
 - Every rule field is **required** in the JSON schema: under constrained decoding `qwen3:4b` emits little more than the required fields, and with `match` optional it silently dropped all criteria.

@@ -27,6 +27,10 @@ public static class PlanAdvisor
             issues.Add("These destinations put a new folder inside another new folder, which the user did not ask for: " +
                 string.Join(", ", nested.Select(d => $"'{d}'")) + ". Use a single folder name for each (e.g. '" +
                 FirstSegment(nested[0]) + "').");
+        var echo = NamedAfterRoot(userRequest, plan, scan, recentContext);
+        if (echo is not null)
+            issues.Add($"'{echo}' is the name of the folder being tidied, so this would make '{echo}\\{echo}'. " +
+                "Name each new folder after what goes in it instead.");
         return issues;
     }
 
@@ -50,6 +54,11 @@ public static class PlanAdvisor
         if (nested.Count > 0)
             plan.Notes.Add($"(Heads up: some files would go into a folder inside a folder: {string.Join(", ", nested.Select(d => $"\"{d}\""))}. " +
                 "Untick that step, or ask me for one folder per type, if you'd rather.)");
+
+        var echo = NamedAfterRoot(userRequest, plan, scan, recentContext);
+        if (echo is not null)
+            plan.Notes.Add($"(Heads up: this makes a new folder called \"{echo}\" inside \"{echo}\", the folder you're tidying. " +
+                "Untick that step, or tell me what to call it, if that's confusing.)");
 
         bool removes = plan.Rules.Any(r => r.ParsedAction is RuleAction.Remove or RuleAction.Dedupe);
         if (removes && plan.Message.Contains("permanent", StringComparison.OrdinalIgnoreCase))
@@ -83,6 +92,27 @@ public static class PlanAdvisor
             if (!result.Contains(rule.Destination, StringComparer.OrdinalIgnoreCase)) result.Add(rule.Destination);
         }
         return result;
+    }
+
+    /// <summary>
+    /// A new move/create destination whose top folder has the dropped folder's own name, when that
+    /// folder doesn't exist yet and nobody asked for it by name (seen live: in "Source Code",
+    /// "organize by file extension" → everything into a new "Source Code\Source Code").
+    /// </summary>
+    public static string? NamedAfterRoot(string userRequest, CleanupPlan plan, ScanResult scan, string? recentContext = null)
+    {
+        var rootName = Path.GetFileName(scan.RootPath.TrimEnd('\\', '/'));
+        if (string.IsNullOrWhiteSpace(rootName)) return null;
+        var text = userRequest + "\n" + (recentContext ?? "");
+        if (text.Contains(rootName, StringComparison.OrdinalIgnoreCase)) return null;
+        var existing = new HashSet<string>(scan.Summary.Folders.Select(f => f.Replace('/', '\\').Trim('\\')), StringComparer.OrdinalIgnoreCase);
+        foreach (var rule in plan.Rules)
+        {
+            if (rule.ParsedAction is not (RuleAction.Move or RuleAction.CreateFolder) || string.IsNullOrWhiteSpace(rule.Destination)) continue;
+            var top = FirstSegment(rule.Destination);
+            if (top.Equals(rootName, StringComparison.OrdinalIgnoreCase) && !existing.Contains(top)) return rootName;
+        }
+        return null;
     }
 
     private static string FirstSegment(string destination) =>
